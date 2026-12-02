@@ -90,10 +90,9 @@ def einrichten(config_path: str) -> None:
             print(f"\nKicktipp ist gerade nicht erreichbar ({e}). Login wird trotzdem gespeichert.")
             checked = False
         break
-    lines = [f"KICKTIPP_USER={user}", f"KICKTIPP_PASSWORD={password}"]
-    if env.exists():  # übrige Einträge (z. B. ODDS_API_KEY) behalten
-        lines += [l for l in env.read_text(encoding="utf-8").splitlines() if not l.startswith(("KICKTIPP_USER=", "KICKTIPP_PASSWORD="))]
-    env.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    from .config import save_login
+
+    save_login(env, user, password)
     print("\nLogin geprüft und gespeichert.\n" if checked else "\nLogin gespeichert (noch nicht geprüft).\n")
 
 

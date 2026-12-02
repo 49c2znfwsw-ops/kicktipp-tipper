@@ -34,6 +34,7 @@ class Config:
     kicktipp_password: str | None = None
     odds_api_key: str | None = None
     ui_password: str | None = None
+    env_datei: str | None = None  # .env neben der config.toml (Kicktipp-Login)
 
 
 def _outcome(raw: dict | None, draw: bool = False) -> OutcomePoints:
@@ -65,6 +66,16 @@ def load_dotenv(path: Path) -> None:
             continue
         key, value = line.split("=", 1)
         os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def save_login(env: str | Path, user: str, password: str) -> None:
+    """Kicktipp-Login in .env schreiben, übrige Einträge (z. B. ODDS_API_KEY) bleiben."""
+    env = Path(env)
+    lines = [f"KICKTIPP_USER={user}", f"KICKTIPP_PASSWORD={password}"]
+    if env.exists():
+        lines += [l for l in env.read_text(encoding="utf-8").splitlines() if not l.startswith(("KICKTIPP_USER=", "KICKTIPP_PASSWORD="))]
+    env.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    os.environ["KICKTIPP_USER"], os.environ["KICKTIPP_PASSWORD"] = user, password
 
 
 def load_config(path: str | Path = "config.toml") -> Config:
@@ -114,4 +125,5 @@ def load_config(path: str | Path = "config.toml") -> Config:
         kicktipp_password=os.environ.get("KICKTIPP_PASSWORD") or None,
         odds_api_key=os.environ.get("ODDS_API_KEY") or None,
         ui_password=os.environ.get("UI_PASSWORD") or None,
+        env_datei=str(path.parent / ".env"),
     )

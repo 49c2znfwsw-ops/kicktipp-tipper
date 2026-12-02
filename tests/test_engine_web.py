@@ -211,3 +211,46 @@ def test_sliders_recompute_and_persist(tmp_path):
     assert engine2.cfg.gewicht_quoten == 0.0
     back = client.post("/api/einstellungen", json={"werte": None}).json()
     assert back["werte"]["gewicht_quoten"] == 0.8
+
+
+def test_failed_login_shows_kicktipp_message_and_stops_retrying(tmp_path, monkeypatch):
+    from kicktipp_tipper.sources.kicktipp import KicktippLoginError
+
+    class Rejecting(FakeKicktipp):
+        logins = 0
+
+        def post(self, url, data=None, timeout=None):
+            if url.endswith("loginaction"):
+                Rejecting.logins += 1
+                if data["passwort"] == "neu":
+                    self.logged_in = True
+                    return FakeResponse("ok")
+                return FakeResponse('<div class="messagebox errors">Das Passwort ist nicht korrekt.</div>' + self.LOGIN)
+            return super().post(url, data, timeout)
+
+    monkeypatch.chdir(tmp_path)
+    session = Rejecting()
+    client = KicktippClient("r", "u", "alt", session=session)
+    with pytest.raises(KicktippLoginError, match="Passwort ist nicht korrekt"):
+        client.login()
+    with pytest.raises(KicktippLoginError):
+        client.login()
+    assert Rejecting.logins == 1  # zweiter Versuch mit denselben Daten geht nicht an Kicktipp
+    client.set_credentials("u", "neu")
+    client.login()
+    assert client._login_failed is None and Rejecting.logins == 2
+
+
+def test_login_api_checks_and_saves(tmp_path):
+    engine, session = make_engine(tmp_path)
+    engine.cfg.env_datei = str(tmp_path / ".env")
+    (tmp_path / ".env").write_text("KICKTIPP_USER=u\nKICKTIPP_PASSWORD=alt\nODDS_API_KEY=k\n", encoding="utf-8")
+    client = TestClient(create_app(engine, background=False))
+    r = client.post("/api/login", json={"user": "u@x.de", "passwort": "falsch"})
+    assert r.status_code == 400 and engine.client.password == "p"  # alter Login bleibt
+    assert "alt" in (tmp_path / ".env").read_text(encoding="utf-8")
+    r = client.post("/api/login", json={"user": "u", "passwort": "p"})
+    assert r.status_code == 200 and r.json()["state"]["matches"]
+    env = (tmp_path / ".env").read_text(encoding="utf-8")
+    assert "KICKTIPP_PASSWORD=p" in env and "ODDS_API_KEY=k" in env
+    assert client.get("/api/login").json() == {"user": "u", "fehler": None}

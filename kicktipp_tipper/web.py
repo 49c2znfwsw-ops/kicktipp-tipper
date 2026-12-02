@@ -45,6 +45,11 @@ class OddsRequest(BaseModel):
     schluessel: str | None = None  # gesetzt = speichern ("" löscht)
 
 
+class LoginRequest(BaseModel):
+    user: str = Field(min_length=1, max_length=200)
+    passwort: str = Field(min_length=1, max_length=200)
+
+
 class HistoryRequest(BaseModel):
     alles: bool = False  # auch abgeschlossene Spieltage neu laden
 
@@ -139,6 +144,38 @@ def create_app(engine: Engine, background: bool = True) -> FastAPI:
     def einstellungen_setzen(req: SettingsRequest):
         result = engine.update_settings(req.werte)
         return {**result, "state": engine.state}
+
+    @app.get("/api/login", dependencies=[Depends(auth)])
+    def login_status():
+        failed = engine.client._login_failed
+        return {"user": engine.client.user, "fehler": failed[1] if failed else None}
+
+    @app.post("/api/login", dependencies=[Depends(auth)])
+    def login(req: LoginRequest, request: Request):
+        """Kicktipp-Login neu eingeben: wird geprüft und nur dann in .env gespeichert (nur vom eigenen Rechner)."""
+        from .config import save_login
+        from .sources.kicktipp import KicktippError
+
+        if request.client is None or request.client.host not in ("127.0.0.1", "::1", "localhost", "testclient"):
+            raise HTTPException(403, "Den Login kann man nur am eigenen Rechner ändern.")
+        old, old_failed = (engine.client.user, engine.client.password), engine.client._login_failed
+        engine.client.set_credentials(req.user.strip(), req.passwort)
+        try:
+            engine.client.login()
+        except Exception as e:
+            # die alten Daten bleiben gültig (bzw. gesperrt), die neuen werden nicht gespeichert
+            engine.client.set_credentials(*old)
+            engine.client._login_failed = old_failed
+            if isinstance(e, KicktippError):
+                raise HTTPException(400, str(e))
+            raise HTTPException(502, f"Kicktipp nicht erreichbar: {e}")
+        if engine.cfg.env_datei:
+            save_login(engine.cfg.env_datei, req.user.strip(), req.passwort)
+        try:
+            engine.refresh(None)
+        except Exception:
+            pass
+        return {"ok": True, "state": engine.state}
 
     @app.get("/api/mitspieler", dependencies=[Depends(auth)])
     def mitspieler():

@@ -171,6 +171,13 @@ h2 { font-size: 15px; margin: 0 0 8px; }
 </header>
 <main>
   <div id="notice"></div>
+  <form id="loginBox" class="sliders" style="display:none" autocomplete="on">
+    <b>Kicktipp-Login neu eingeben</b>
+    <p class="sub">Hast du dein Kicktipp-Passwort geändert? Hier neu eingeben. Das Tool prüft den Login bei Kicktipp und speichert ihn nur auf diesem Rechner (Datei .env).</p>
+    <div class="keyrow"><input id="loginUser" type="email" autocomplete="username" placeholder="Kicktipp-E-Mail">
+      <input id="loginPw" type="password" autocomplete="current-password" placeholder="Kicktipp-Passwort">
+      <button class="primary" id="loginSave" type="submit">Prüfen und speichern</button></div>
+  </form>
   <div id="tab-tipps" class="tab on">
   <div class="gainbox" id="gainbox" hidden></div>
   <details class="sliders" id="sliders">
@@ -385,6 +392,7 @@ async function load() {
     + (data.auto_freigabe_minuten ? ` · Auto-Freigabe ${data.auto_freigabe_minuten} Min. vor Anpfiff` : "");
   render();
   loadLog();
+  api("/api/login").then((l) => { if (l.fehler || !l.user) { notice(l.fehler || "Kicktipp-Login fehlt.", "err"); showLogin(); } }).catch(() => {});
   // Ohne Spiele direkt neu laden, damit ein Fehler sichtbar wird
   if (!state || !state.matches.length) refresh(state?.spieltag ?? null);
 }
@@ -393,9 +401,25 @@ async function refresh(spieltag) {
   $("refresh").disabled = true;
   notice("Lade Spiele und Quoten …");
   try { state = await api("/api/refresh", { spieltag }); notice(""); render(); }
-  catch (e) { notice(e.message, "err"); }
+  catch (e) { notice(e.message, "err"); if (/Login/i.test(e.message)) showLogin(); }
   finally { $("refresh").disabled = false; }
 }
+
+async function showLogin() {
+  try { const l = await api("/api/login"); if (l.user && !$("loginUser").value) $("loginUser").value = l.user; } catch (e) {}
+  $("loginBox").style.display = "";
+}
+$("loginBox").onsubmit = async (ev) => {
+  ev.preventDefault();
+  $("loginSave").disabled = true; notice("Prüfe den Login bei Kicktipp …");
+  try {
+    const r = await api("/api/login", { user: $("loginUser").value, passwort: $("loginPw").value });
+    $("loginPw").value = ""; $("loginBox").style.display = "none";
+    if (r.state) { state = r.state; render(); }
+    notice("Login gespeichert – Kicktipp-Daten werden wieder geladen.", "ok");
+  } catch (e) { notice(e.message, "err"); }
+  finally { $("loginSave").disabled = false; }
+};
 
 async function markSeen(keys) {
   try { state = await api("/api/seen", { keys }); render(); }

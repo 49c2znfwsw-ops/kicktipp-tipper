@@ -35,6 +35,24 @@ class KicktippError(RuntimeError):
     pass
 
 
+class KicktippLoginError(KicktippError):
+    """Kicktipp hat den Login abgelehnt."""
+
+
+def _login_message(html: str) -> str | None:
+    """Was Kicktipp nach einem abgelehnten Login anzeigt (Fehlertext, Sicherheitsabfrage …)."""
+    soup = BeautifulSoup(html, "html.parser")
+    low = html.lower()
+    if "captcha" in low or "challenge-platform" in low or "cf-turnstile" in low:
+        return "Kicktipp verlangt eine Sicherheitsabfrage (Captcha) – bitte einmal im Browser bei kicktipp.de anmelden"
+    texts = []
+    for el in soup.find_all(class_=re.compile(r"error|fehler|alert|messagebox|meldung|hinweis|warn", re.I)):
+        t = " ".join(el.get_text(" ", strip=True).split())
+        if 3 < len(t) < 300 and t not in texts:
+            texts.append(t)
+    return " · ".join(texts[:2]) or None
+
+
 @dataclass
 class KicktippMatch:
     key: str  # Formular-Schlüssel des Spiels, z. B. "1234567" aus spieltippForms[1234567]
@@ -257,6 +275,7 @@ class KicktippClient:
         self.s = session or requests.Session()
         self.s.headers.update(BROWSER_HEADERS)
         self._logged_in = False
+        self._login_failed: tuple | None = None  # ((Nutzer, Passwort), Meldung) des letzten abgelehnten Logins
 
     def _login_urls(self) -> list[str]:
         return [LOGIN_URL, f"{BASE}/{self.runde}/profil/login"]
@@ -273,9 +292,18 @@ class KicktippClient:
                 return form
         return None
 
+    def set_credentials(self, user: str, password: str) -> None:
+        self.user, self.password = user, password
+        self._logged_in = False
+        self._login_failed = None
+
     def login(self) -> None:
         if not self.user or not self.password:
-            raise KicktippError("KICKTIPP_USER / KICKTIPP_PASSWORD fehlen.")
+            raise KicktippLoginError("Kicktipp-Login fehlt – bitte E-Mail und Passwort eingeben.")
+        failed = getattr(self, "_login_failed", None)
+        if failed and failed[0] == (self.user, self.password):
+            # nicht immer wieder mit denselben Daten probieren – sonst sperrt Kicktipp womöglich das Konto
+            raise KicktippLoginError(failed[1])
         form, page_url, pages = None, LOGIN_URL, []
         for url in self._login_urls():
             r = self.s.get(url, timeout=30)
@@ -311,7 +339,15 @@ class KicktippClient:
         r = self.s.post(urljoin(page_url, form.get("action") or page_url), data=data, timeout=30)
         r.raise_for_status()
         if self._find_login_form(r.text) is not None:
-            raise KicktippError("Login fehlgeschlagen – E-Mail oder Passwort falsch.")
+            hint = _login_message(r.text)
+            dump = _save_debug([(r.url, r.status_code, r.text)])
+            msg = ("Login bei Kicktipp fehlgeschlagen – "
+                   + (f"Kicktipp meldet: „{hint}“." if hint else "E-Mail oder Passwort stimmen nicht (Passwort geändert?).")
+                   + " Das Tool versucht es nicht erneut, bis du den Login neu eingibst."
+                   + (f" Seite gespeichert in {dump}." if dump else ""))
+            self._login_failed = ((self.user, self.password), msg)
+            raise KicktippLoginError(msg)
+        self._login_failed = None
         self._logged_in = True
 
     def _get(self, url: str, **params) -> str:
