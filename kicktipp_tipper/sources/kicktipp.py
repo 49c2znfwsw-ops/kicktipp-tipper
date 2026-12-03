@@ -5,6 +5,7 @@ und schickt das Tippabgabe-Formular ab. Wenn Kicktipp sein HTML ändert, ist hie
 """
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 from dataclasses import dataclass, field
@@ -44,7 +45,7 @@ def _login_message(html: str) -> str | None:
     soup = BeautifulSoup(html, "html.parser")
     low = html.lower()
     if "captcha" in low or "challenge-platform" in low or "cf-turnstile" in low:
-        return "Kicktipp verlangt eine Sicherheitsabfrage (Captcha) – bitte einmal im Browser bei kicktipp.de anmelden"
+        return "Kicktipp verlangt eine Sicherheitsabfrage (Captcha) – bitte über „Im Browser anmelden“ einloggen"
     texts = []
     for el in soup.find_all(class_=re.compile(r"error|fehler|alert|messagebox|meldung|hinweis|warn", re.I)):
         t = " ".join(el.get_text(" ", strip=True).split())
@@ -268,7 +269,8 @@ def _save_debug(pages: list[tuple[str, int, str]], filename: str = "kicktipp-log
 
 
 class KicktippClient:
-    def __init__(self, runde: str, user: str | None, password: str | None, session: requests.Session | None = None):
+    def __init__(self, runde: str, user: str | None, password: str | None, session: requests.Session | None = None,
+                 session_file: str | Path | None = None):
         self.runde = runde
         self.user = user
         self.password = password
@@ -276,6 +278,49 @@ class KicktippClient:
         self.s.headers.update(BROWSER_HEADERS)
         self._logged_in = False
         self._login_failed: tuple | None = None  # ((Nutzer, Passwort), Meldung) des letzten abgelehnten Logins
+        # Sitzung aus der Browser-Anmeldung (Cookies + User-Agent), überdauert Neustarts
+        self.session_file = Path(session_file) if session_file else None
+        self._saved_cookies: dict | None = None
+        if self.session_file and self.session_file.exists():
+            try:
+                data = json.loads(self.session_file.read_text(encoding="utf-8"))
+                self.use_browser_session(data["cookies"], data.get("user_agent"), save=False)
+            except (OSError, ValueError, KeyError):
+                pass
+
+    def use_browser_session(self, cookies: list[dict], user_agent: str | None, save: bool = True) -> None:
+        """Cookies einer Anmeldung im Browser übernehmen."""
+        for c in cookies:
+            self.s.cookies.set(c["name"], c["value"], domain=c.get("domain"), path=c.get("path", "/"))
+        if user_agent:
+            self.s.headers["User-Agent"] = user_agent
+        self._logged_in = True
+        self._login_failed = None
+        if save:
+            self._save_session()
+
+    @property
+    def browser_session(self) -> bool:
+        return bool(self.session_file and self.session_file.exists())
+
+    def _save_session(self) -> None:
+        if not self.session_file:
+            return
+        cookies = [{"name": c.name, "value": c.value, "domain": c.domain, "path": c.path} for c in self.s.cookies]
+        key = {(c["name"], c["domain"]): c["value"] for c in cookies}
+        if key == self._saved_cookies:
+            return
+        try:
+            self.session_file.write_text(json.dumps({"cookies": cookies, "user_agent": self.s.headers.get("User-Agent")}),
+                                         encoding="utf-8")
+            self._saved_cookies = key
+        except OSError:
+            pass
+
+    def forget_browser_session(self) -> None:
+        if self.session_file and self.session_file.exists():
+            self.session_file.unlink()
+        self._saved_cookies = None
 
     def _login_urls(self) -> list[str]:
         return [LOGIN_URL, f"{BASE}/{self.runde}/profil/login"]
@@ -297,7 +342,11 @@ class KicktippClient:
         self._logged_in = False
         self._login_failed = None
 
-    def login(self) -> None:
+    def login(self, password: bool = False) -> None:
+        """password=True: ausdrücklich mit E-Mail und Passwort anmelden, auch wenn eine Browser-Sitzung besteht."""
+        if self.browser_session and not password:
+            # Mit Browser-Anmeldung kein Passwort-Login probieren: Kicktipp verlangt dort eine Sicherheitsabfrage
+            raise KicktippLoginError("Die Kicktipp-Sitzung ist abgelaufen – bitte noch einmal „Im Browser anmelden“.")
         if not self.user or not self.password:
             raise KicktippLoginError("Kicktipp-Login fehlt – bitte E-Mail und Passwort eingeben.")
         failed = getattr(self, "_login_failed", None)
@@ -355,9 +404,12 @@ class KicktippClient:
             self.login()
         r = self.s.get(url, params=params, timeout=30)
         if "tippabgabeSpiele" not in r.text and self._find_login_form(r.text) is not None:
+            self._logged_in = False
             self.login()  # Sitzung abgelaufen
             r = self.s.get(url, params=params, timeout=30)
         r.raise_for_status()
+        if self._logged_in:
+            self._save_session()  # von Kicktipp erneuerte Cookies merken
         return r.text
 
     def tippabgabe_url(self) -> str:

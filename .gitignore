@@ -8,3 +8,5 @@ config.toml
 kicktipp-login-diagnose.html
 kicktipp-tippabgabe-diagnose.html
 kicktipp-tippuebersicht-diagnose.html
+kicktipp-sitzung.json
+.browser-profil/

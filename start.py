@@ -27,7 +27,7 @@ ZIP_URL = f"https://codeload.github.com/{REPO}/zip/refs/heads/{BRANCH}"
 
 ROOT = Path(__file__).resolve().parent
 # Gehören dem Nutzer bzw. dieser Installation, werden beim Update nicht angefasst
-PROTECTED_NAMES = {".env", "config.toml", ".venv", ".git"}
+PROTECTED_NAMES = {".env", "config.toml", ".venv", ".git", ".browser-profil", "kicktipp-sitzung.json"}
 PROTECTED_SUFFIXES = (".sqlite", "-diagnose.html")
 
 IMPORT_CHECK = "import numpy, scipy, fastapi, uvicorn, bs4, requests, zoneinfo; zoneinfo.ZoneInfo('Europe/Berlin')"

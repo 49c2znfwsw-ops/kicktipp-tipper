@@ -12,7 +12,7 @@ from .store import Store
 
 def build_engine(config_path: str) -> Engine:
     cfg = load_config(config_path)
-    client = KicktippClient(cfg.runde, cfg.kicktipp_user, cfg.kicktipp_password)
+    client = KicktippClient(cfg.runde, cfg.kicktipp_user, cfg.kicktipp_password, session_file=cfg.sitzung_datei)
     return Engine(cfg, client, Store(cfg.datenbank))
 
 

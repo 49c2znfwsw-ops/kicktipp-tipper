@@ -145,10 +145,40 @@ def create_app(engine: Engine, background: bool = True) -> FastAPI:
         result = engine.update_settings(req.werte)
         return {**result, "state": engine.state}
 
+    browser = {"status": "bereit", "meldung": None}  # Anmeldung im Browser: bereit / laeuft / ok / fehler
+
+    def local_only(request: Request) -> None:
+        if request.client is None or request.client.host not in ("127.0.0.1", "::1", "localhost", "testclient"):
+            raise HTTPException(403, "Den Kicktipp-Login kann man nur am eigenen Rechner ändern.")
+
     @app.get("/api/login", dependencies=[Depends(auth)])
     def login_status():
         failed = engine.client._login_failed
-        return {"user": engine.client.user, "fehler": failed[1] if failed else None}
+        return {"user": engine.client.user, "fehler": failed[1] if failed else None,
+                "browser_sitzung": engine.client.browser_session, "browser": browser}
+
+    def run_browser_login() -> None:
+        from .browserlogin import browser_login
+        from .sources.kicktipp import BASE, LOGIN_URL
+
+        try:
+            cookies, ua = browser_login(BASE, engine.cfg.runde, LOGIN_URL, Path(engine.cfg.browser_profil or ".browser-profil"),
+                                        user=engine.client.user)
+            engine.client.use_browser_session(cookies, ua)
+            browser.update(status="ok", meldung="Angemeldet – lade die Kicktipp-Daten …")
+            engine.refresh(None)
+            browser.update(meldung="Angemeldet über den Browser.")
+        except Exception as e:
+            browser.update(status="fehler", meldung=str(e))
+
+    @app.post("/api/login/browser", dependencies=[Depends(auth)])
+    def login_browser(request: Request):
+        """Öffnet Edge/Chrome mit der Kicktipp-Anmeldung; danach übernimmt das Tool die Sitzung."""
+        local_only(request)
+        if browser["status"] != "laeuft":
+            browser.update(status="laeuft", meldung="Browserfenster geöffnet – bitte dort bei Kicktipp anmelden.")
+            threading.Thread(target=run_browser_login, daemon=True).start()
+        return browser
 
     @app.post("/api/login", dependencies=[Depends(auth)])
     def login(req: LoginRequest, request: Request):
@@ -156,12 +186,12 @@ def create_app(engine: Engine, background: bool = True) -> FastAPI:
         from .config import save_login
         from .sources.kicktipp import KicktippError
 
-        if request.client is None or request.client.host not in ("127.0.0.1", "::1", "localhost", "testclient"):
-            raise HTTPException(403, "Den Login kann man nur am eigenen Rechner ändern.")
+        local_only(request)
         old, old_failed = (engine.client.user, engine.client.password), engine.client._login_failed
         engine.client.set_credentials(req.user.strip(), req.passwort)
         try:
-            engine.client.login()
+            engine.client.login(password=True)
+            engine.client.forget_browser_session()
         except Exception as e:
             # die alten Daten bleiben gültig (bzw. gesperrt), die neuen werden nicht gespeichert
             engine.client.set_credentials(*old)

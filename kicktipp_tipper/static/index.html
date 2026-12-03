@@ -177,6 +177,8 @@ h2 { font-size: 15px; margin: 0 0 8px; }
     <div class="keyrow"><input id="loginUser" type="email" autocomplete="username" placeholder="Kicktipp-E-Mail">
       <input id="loginPw" type="password" autocomplete="current-password" placeholder="Kicktipp-Passwort">
       <button class="primary" id="loginSave" type="submit">Prüfen und speichern</button></div>
+    <p class="sub" style="margin-top:10px">Verlangt Kicktipp eine Sicherheitsabfrage (Captcha)? Dann hier klicken: Es öffnet sich ein Browserfenster (Edge oder Chrome) mit der Kicktipp-Anmeldung. Melde dich dort an, löse die Abfrage und setze am besten „angemeldet bleiben“. Danach schließt sich das Fenster von selbst und das Tool übernimmt deine Sitzung.</p>
+    <div class="keyrow"><button id="loginBrowser" type="button">Im Browser anmelden</button><span id="loginBrowserInfo" class="sub"></span></div>
   </form>
   <div id="tab-tipps" class="tab on">
   <div class="gainbox" id="gainbox" hidden></div>
@@ -405,6 +407,25 @@ async function refresh(spieltag) {
   finally { $("refresh").disabled = false; }
 }
 
+async function pollBrowserLogin() {
+  let l;
+  try { l = await api("/api/login"); } catch (e) { return; }
+  const b = l.browser;
+  $("loginBrowserInfo").textContent = b.meldung || "";
+  if (b.status === "laeuft") { setTimeout(pollBrowserLogin, 2000); return; }
+  $("loginBrowser").disabled = false;
+  if (b.status === "ok") {
+    if (/lade/.test(b.meldung || "")) { setTimeout(pollBrowserLogin, 2000); return; }
+    $("loginBox").style.display = "none";
+    notice("Über den Browser bei Kicktipp angemeldet.", "ok");
+    try { state = (await api("/api/state")).state; render(); loadLog(); } catch (e) {}
+  } else if (b.status === "fehler") notice(b.meldung, "err");
+}
+$("loginBrowser").onclick = async () => {
+  $("loginBrowser").disabled = true;
+  try { const b = await api("/api/login/browser", {}); $("loginBrowserInfo").textContent = b.meldung || ""; setTimeout(pollBrowserLogin, 2000); }
+  catch (e) { notice(e.message, "err"); $("loginBrowser").disabled = false; }
+};
 async function showLogin() {
   try { const l = await api("/api/login"); if (l.user && !$("loginUser").value) $("loginUser").value = l.user; } catch (e) {}
   $("loginBox").style.display = "";

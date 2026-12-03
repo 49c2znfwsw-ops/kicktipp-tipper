@@ -34,7 +34,10 @@ class FakeKicktipp:
     LOGIN = '<form id="loginFormular" action="/info/profil/loginaction"><input id="kennung" name="kennung"><input id="passwort" name="passwort" type="password"><input type="submit"></form>'
 
     def __init__(self):
+        import requests
+
         self.headers = {}
+        self.cookies = requests.cookies.RequestsCookieJar()
         self.html = (FIX / "tippabgabe.html").read_text()
         self.logged_in = False
         self.posts = []
@@ -253,4 +256,32 @@ def test_login_api_checks_and_saves(tmp_path):
     assert r.status_code == 200 and r.json()["state"]["matches"]
     env = (tmp_path / ".env").read_text(encoding="utf-8")
     assert "KICKTIPP_PASSWORD=p" in env and "ODDS_API_KEY=k" in env
-    assert client.get("/api/login").json() == {"user": "u", "fehler": None}
+    st = client.get("/api/login").json()
+    assert st["user"] == "u" and st["fehler"] is None and not st["browser_sitzung"]
+
+
+def test_browser_login_endpoint(tmp_path, monkeypatch):
+    import time
+
+    import kicktipp_tipper.browserlogin as bl
+
+    engine, session = make_engine(tmp_path)
+    engine.client.session_file = tmp_path / "kicktipp-sitzung.json"
+    engine.cfg.browser_profil = str(tmp_path / "profil")
+
+    def fake_browser_login(base, runde, login_url, profile, user=None, timeout_s=300):
+        session.logged_in = True  # „Benutzer hat sich im Fenster angemeldet“
+        return [{"name": "login", "value": "abc", "domain": ".kicktipp.de", "path": "/"}], "Mozilla/5.0 Edge"
+
+    monkeypatch.setattr(bl, "browser_login", fake_browser_login)
+    client = TestClient(create_app(engine, background=False))
+    r = client.post("/api/login/browser", json={}).json()
+    assert r["status"] in ("laeuft", "ok"), r
+    for _ in range(50):
+        st = client.get("/api/login").json()
+        if st["browser"]["status"] != "laeuft" and "lade" not in (st["browser"]["meldung"] or ""):
+            break
+        time.sleep(0.1)
+    assert st["browser"]["status"] == "ok" and st["browser_sitzung"]
+    assert engine.state and engine.state["matches"]
+    assert engine.client.s.headers["User-Agent"] == "Mozilla/5.0 Edge"

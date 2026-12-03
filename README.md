@@ -41,6 +41,12 @@ Beim ersten Start richtet sich das Programm selbst ein. Das dauert ein bis zwei 
 
 Fehlt die `config.toml`, fragt das Programm beim ersten Start nach dem Namen der Tipprunde und der Zahl der Tipper. Ändern kannst du sie per Rechtsklick → „Öffnen mit“ → Editor (Mac: TextEdit). Den Login änderst du, indem du die Datei `.env` löschst und neu startest.
 
+### Anmeldung bei Kicktipp
+
+Normalerweise meldet sich das Tool mit E-Mail und Passwort aus der Datei `.env` an. Lehnt Kicktipp den Login ab, erscheint oben das Kästchen „Kicktipp-Login neu eingeben“. Das Tool versucht es dann nicht immer wieder, damit Kicktipp das Konto nicht sperrt.
+
+Verlangt Kicktipp eine Sicherheitsabfrage (Captcha), hilft „Im Browser anmelden“: Es öffnet sich ein Fenster von Microsoft Edge (sonst Google Chrome) mit der Kicktipp-Anmeldung. Du meldest dich dort selbst an und löst die Abfrage. Danach schließt sich das Fenster, und das Tool übernimmt die Sitzung. Die Sitzung liegt nur auf deinem Rechner (`kicktipp-sitzung.json`, Browserprofil in `.browser-profil`) und wird bei jedem Abruf erneuert. Läuft sie doch einmal ab, meldet das Tool das, und du klickst noch einmal auf „Im Browser anmelden“.
+
 ## Einrichtung von Hand (für Fortgeschrittene)
 
 ```bash

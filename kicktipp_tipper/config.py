@@ -35,6 +35,8 @@ class Config:
     odds_api_key: str | None = None
     ui_password: str | None = None
     env_datei: str | None = None  # .env neben der config.toml (Kicktipp-Login)
+    sitzung_datei: str | None = None  # Kicktipp-Sitzung aus der Anmeldung im Browser
+    browser_profil: str | None = None
 
 
 def _outcome(raw: dict | None, draw: bool = False) -> OutcomePoints:
@@ -126,4 +128,6 @@ def load_config(path: str | Path = "config.toml") -> Config:
         odds_api_key=os.environ.get("ODDS_API_KEY") or None,
         ui_password=os.environ.get("UI_PASSWORD") or None,
         env_datei=str(path.parent / ".env"),
+        sitzung_datei=str(path.parent / "kicktipp-sitzung.json"),
+        browser_profil=str(path.parent / ".browser-profil"),
     )
